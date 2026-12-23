@@ -118,6 +118,10 @@ class QueueManager:
         self._fb_listener = None  # QueueListener: zapis pliku poza petla HA
         # between-rooms mop-wash wait: {"since": monotonic, "seen": bool}
         self._wait_wash: dict | None = None
+        # mop jest SUCHY: ostatnia wyslana strefa byla bez wody i stacja nie
+        # myla/namaczala mopa od tamtej pory. Kazde wyslanie strefy z woda
+        # (start, skip, kontynuuj) najpierw wymaga wizyty w bazie.
+        self._pad_dry: bool = False
         # suppress cancel-detection for stops WE initiated
         self._expect_stop_until: float = 0.0
         # (item_id, monotonic) of the most recent "done" — cancel events
@@ -1122,6 +1126,12 @@ class QueueManager:
                 _LOGGER.warning("return_to_base after queue finish failed: %s", err)
             return
 
+        # log 23.12 12:12: skip odkurzania wysylal mopowanie po 4 s z suchym
+        # mopem — kazda sciezka wysylki przechodzi przez te kontrole
+        if self._pad_dry and nxt.get("water") != "off":
+            await self._go_wet_pad(nxt)
+            return
+
         # po restarcie HA integracja dreame moze jeszcze nie byc zaladowana
         # (log 24.07 10:44: kazde "Kontynuuj" paliło kolejny pokoj na ERROR)
         # — pauza z czytelnym powodem, pokoj zostaje w oczekujacych
@@ -1225,7 +1235,40 @@ class QueueManager:
             )
         else:
             self._dispatch_tries = 0
+            self._pad_dry = water_off
             ir.async_delete_issue(self.hass, DOMAIN, "dreame_unavailable")
+
+    async def _go_wet_pad(self, nxt: dict) -> None:
+        """Mop jest suchy, a nastepny pokoj jest mopowany: najpierw do bazy
+        (stacja myje/namacza mop), dopiero potem wysylamy strefe."""
+        _LOGGER.info("DZQ_DECISION | WAIT_DOCK | room=%s — mop suchy, jade po "
+                     "namoczenie przed mopowaniem", nxt.get("room"))
+        self._wait_wash = {"since": time.monotonic(), "seen": False,
+                           "dock": True}
+        vac = self.hass.states.get(self.vacuum_entity)
+        at_base = vac is not None and (
+            vac.state in ("docked", "charging")
+            or self._to_bool(vac.attributes.get("charging")))
+        if not at_base:
+            self._expect_stop_until = time.monotonic() + 30
+            try:
+                await self.hass.services.async_call(
+                    "vacuum", "return_to_base",
+                    {"entity_id": self.vacuum_entity}, blocking=False,
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("return_to_base (suchy mop) failed: %s", err)
+        self._notify()
+        self._schedule_watchdog()
+
+    def _note_pad_state(self, attrs: dict) -> None:
+        """Mycie/suszenie w stacji = mop jest mokry (po umyciu)."""
+        b = self._to_bool
+        if (b(attrs.get("washing")) or b(attrs.get("drying"))
+                or b(attrs.get("returning_to_wash"))
+                or str(attrs.get("vacuum_state", "")).lower()
+                in ("washing", "returning_to_wash", "drying")):
+            self._pad_dry = False
 
     def _retry_dispatch(self, why: str) -> bool:
         """Chwilowy problem z wysylka (dreame laduje sie po restarcie, robot
@@ -1926,6 +1969,7 @@ class QueueManager:
                 _LOGGER.warning(
                     "DZQ_DECISION | WASH_WAIT_TIMEOUT — dispatching anyway")
             self._wait_wash = None
+            self._pad_dry = False
             if self.running:
                 self._schedule_dispatch(self.delay_between_s)
 
@@ -1955,6 +1999,7 @@ class QueueManager:
         b = self._to_bool
         item = self._active()
 
+        self._note_pad_state(a)
         if item is None:
             self._advance_wash_wait(a)
             if (self.running and self._wait_wash is None
@@ -2154,6 +2199,7 @@ class QueueManager:
         # ── diagnostic dump — fires on EVERY state change ────────────
         # zwykly log: debug (bez spamu); tryb feedback: pelny zrzut atrybutow
         na = new.attributes
+        self._note_pad_state(na)  # mycie/suszenie w stacji = mop mokry
         item = self._active()
         diag = (
             "DZQ_DIAG | room=%s | %s→%s | vacuum_state=%s task_status=%s | "

@@ -4,6 +4,25 @@ Wszystkie istotne zmiany w projekcie. Format oparty o
 [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie zgodne z [SemVer](https://semver.org/lang/pl/).
 
+## [2.0.0-beta.32] - 2026-12-23
+
+### Naprawione
+- **Suchy mop po „Pomiń" i po wznowieniu.** Gwarancja „najpierw baza, potem
+  mopowanie" działała tylko przy naturalnym końcu pokoju. „Pomiń" na
+  odkurzanym pokoju wysyłało kolejne mopowanie po 4 s z suchym mopem (log
+  23.12, 12:12), a „Kontynuuj" nie sprawdzało stanu mopa wcale. Teraz kolejka
+  pamięta, że mop jest suchy (ostatnia wysłana strefa była bez wody, a stacja
+  nie myła mopa), i **każde** wysłanie strefy z wodą — start, pominięcie,
+  wznowienie, watchdog — przechodzi przez wspólną kontrolę w `_dispatch_next`:
+  robot jedzie do bazy (`WAIT_DOCK` w dzienniku) i dopiero potem dostaje strefę.
+- Mycie lub suszenie w stacji uznajemy za namoczony mop (flaga się zeruje),
+  więc po umyciu nie ma zbędnych objazdów.
+
+### Dodane
+- Cztery scenariusze testowe: pominięcie odkurzania przed mopowaniem, pominięcie
+  mopowania przed mopowaniem (bez objazdu), mycie czyszczące flagę suchego mopa
+  i wznowienie z suchym mopem.
+
 ## [2.0.0-beta.31] - 2026-11-21
 
 ### Naprawione

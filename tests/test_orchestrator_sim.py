@@ -1424,6 +1424,72 @@ async def test_preset_icons_save_set_delete_and_snapshot():
     assert "Piatek" not in m.snapshot["preset_icons"] and "Piatek" not in m.presets
 
 
+# ---- suchy mop: kazda sciezka wysylki (skip / kontynuuj) idzie przez baze ----
+async def _sweep_then_mop(extra=None):
+    hass, m = mk(extra or {const.CONF_DIRECT_NEXT: False})
+    await m.async_setup()
+    await m.async_add("Salon", water="off")
+    await m.async_add("Kuchnia", water="moist")
+    hass.states[VAC] = st("docked", **TASK_DONE)
+    await m.async_start()
+    assert len(zone_calls(hass)) == 1 and m._pad_dry
+    return hass, m
+
+
+def _return_calls(hass):
+    return [c for c in hass.services.calls if c[1] == "return_to_base"]
+
+
+async def test_skip_sweep_then_mop_goes_to_dock_first():
+    # log 23.12 12:12: "Pomin" odkurzanie -> mopowanie ruszylo po 4 s z suchym mopem
+    hass, m = await _sweep_then_mop()
+    hass.states[VAC] = st("cleaning", **CLEANING)   # robot w polu, nie w bazie
+    await m.async_skip()
+    await fire_timers(hass)
+    assert m.queue[0]["status"] == "skipped"
+    assert len(zone_calls(hass)) == 1            # mopowanie NIE wyjechalo na sucho
+    assert m._wait_wash and m._wait_wash.get("dock")
+    assert len(_return_calls(hass)) >= 1          # robot jedzie do bazy
+    send(m, st("cleaning", **CLEANING),
+         st("docked", charging=True, vacuum_state="charging", **TASK_DONE))
+    await fire_timers(hass)
+    assert m._wait_wash is None and len(zone_calls(hass)) == 2  # po bazie: mop rusza
+    assert not m._pad_dry
+
+
+async def test_skip_mop_to_mop_dispatches_directly():
+    hass, m = mk({const.CONF_DIRECT_NEXT: False})
+    await m.async_setup()
+    await m.async_add("Salon", water="moist")
+    await m.async_add("Kuchnia", water="moist")
+    hass.states[VAC] = st("docked", **TASK_DONE)
+    await m.async_start()
+    assert not m._pad_dry
+    await m.async_skip()
+    await fire_timers(hass)
+    assert len(zone_calls(hass)) == 2 and m._wait_wash is None
+
+
+async def test_wash_clears_dry_pad_flag():
+    hass, m = await _sweep_then_mop()
+    # robot w trakcie zadania jedzie umyc mop (stacja myje = mop mokry)
+    send(m, st("cleaning", **CLEANING), st("cleaning", washing=True, **CLEANING))
+    assert not m._pad_dry and m.queue[0]["status"] == "active"
+    await m.async_skip()
+    await fire_timers(hass)
+    assert len(zone_calls(hass)) == 2             # mop byl myty -> bez objazdu
+
+
+async def test_resume_after_pause_with_dry_pad_goes_to_dock():
+    hass, m = await _sweep_then_mop()
+    m.queue[0]["status"] = "done"                 # odkurzanie skonczone w tle
+    m.running = False
+    hass.states[VAC] = st("returning", **TASK_DONE)
+    await m.async_start()
+    await fire_timers(hass)
+    assert len(zone_calls(hass)) == 1 and m._wait_wash and m._wait_wash.get("dock")
+
+
 SCENARIOS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 
