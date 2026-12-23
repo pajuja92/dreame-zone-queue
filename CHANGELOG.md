@@ -4,7 +4,14 @@ Wszystkie istotne zmiany w projekcie. Format oparty o
 [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie zgodne z [SemVer](https://semver.org/lang/pl/).
 
-## [2.0.0-beta.33] - 2026-12-23
+## [2.0.0-beta.34] - 2026-12-23
+
+### Naprawione
+- **Wydanie beta.33 miało pusty `manifest.json`** (błąd przy podbijaniu wersji) i
+  nie da się go zainstalować — wycofane, ta wersja zawiera te same zmiany co
+  beta.33 z poprawnym manifestem.
+
+## [2.0.0-beta.33] - 2026-12-23 (wycofane)
 
 ### Dodane
 - **Ręczne mycie mopów: przycisk „💧 Umyj mopy”** w karcie kolejki (obok „Do

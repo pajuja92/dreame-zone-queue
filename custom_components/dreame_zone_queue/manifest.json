@@ -1,0 +1,23 @@
+{
+  "domain": "dreame_zone_queue",
+  "name": "Dreame Zone Queue",
+  "version": "2.0.0-beta.34",
+  "documentation": "https://github.com/pajuja92/dreame-zone-queue",
+  "issue_tracker": "https://github.com/pajuja92/dreame-zone-queue/issues",
+  "codeowners": [
+    "@pajuja92"
+  ],
+  "config_flow": true,
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "dependencies": [
+    "http",
+    "panel_custom"
+  ],
+  "after_dependencies": [
+    "dreame_vacuum",
+    "lovelace"
+  ],
+  "requirements": [],
+  "single_config_entry": true
+}
