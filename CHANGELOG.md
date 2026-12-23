@@ -4,6 +4,19 @@ Wszystkie istotne zmiany w projekcie. Format oparty o
 [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
 wersjonowanie zgodne z [SemVer](https://semver.org/lang/pl/).
 
+## [2.0.0-beta.33] - 2026-12-23
+
+### Dodane
+- **Ręczne mycie mopów: przycisk „💧 Umyj mopy”** w karcie kolejki (obok „Do
+  bazy”), usługa `dreame_zone_queue.wash_mops` i encja przycisku. Robot wraca do
+  stacji (aktywny pokój wraca do oczekujących, kolejka się wstrzymuje), a po
+  dojechaniu integracja naciska przycisk samooczyszczania stacji
+  (`button.<robot>_self_clean`). Jeśli stacja sama zaczyna mycie, przycisk nie
+  jest naciskany drugi raz; brak cyklu w 10 min kończy się powiadomieniem.
+  Kolejkę wznawia się przyciskiem Kontynuuj, który też anuluje oczekujące mycie.
+- Cztery scenariusze testowe (jazda do bazy i przycisk, robot już w bazie,
+  stacja myje sama, Kontynuuj anuluje mycie).
+
 ## [2.0.0-beta.32] - 2026-12-23
 
 ### Naprawione

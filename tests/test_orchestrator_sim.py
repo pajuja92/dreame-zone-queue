@@ -1490,6 +1490,64 @@ async def test_resume_after_pause_with_dry_pad_goes_to_dock():
     assert len(zone_calls(hass)) == 1 and m._wait_wash and m._wait_wash.get("dock")
 
 
+# ---- reczne "Umyj mopy": do bazy, tam przycisk samooczyszczania ----
+def _press_calls(hass):
+    return [c for c in hass.services.calls if c[0] == "button" and c[1] == "press"]
+
+
+async def test_wash_mops_goes_to_base_then_presses_self_clean():
+    hass, m = mk()
+    await m.async_setup()
+    await m.async_add("Salon")
+    hass.states[VAC] = st("docked", **TASK_DONE)
+    await m.async_start()
+    send(m, st("docked", **TASK_DONE), st("cleaning", **CLEANING))
+    await m.async_wash_mops()
+    assert m.queue[0]["status"] == "pending" and not m.running   # kolejka wstrzymana
+    assert len(_return_calls(hass)) >= 1
+    assert _press_calls(hass) == []                               # jeszcze w drodze
+    send(m, st("returning", **TASK_DONE),
+         st("docked", charging=True, vacuum_state="charging", **TASK_DONE))
+    await drain()
+    assert [c[2]["entity_id"] for c in _press_calls(hass)] == ["button.l10_self_clean"]
+    send(m, st("docked", charging=True, **TASK_DONE),
+         st("cleaning", washing=True, **CLEANING))
+    await drain()
+    assert m._wash_pending is None and not m._pad_dry             # stacja myje
+
+
+async def test_wash_mops_when_already_docked_presses_immediately():
+    hass, m = mk()
+    await m.async_setup()
+    await m.async_add("Salon", water="off")
+    hass.states[VAC] = st("docked", charging=True, vacuum_state="charging", **TASK_DONE)
+    await m.async_wash_mops()
+    assert len(_press_calls(hass)) == 1
+
+
+async def test_wash_mops_does_not_press_while_station_already_washing():
+    hass, m = mk()
+    await m.async_setup()
+    await m.async_add("Salon")
+    hass.states[VAC] = st("cleaning", **CLEANING)
+    await m.async_wash_mops()
+    send(m, st("cleaning", **CLEANING),
+         st("docked", washing=True, charging=True, **TASK_DONE))
+    await drain()
+    assert _press_calls(hass) == [] and m._wash_pending is None   # sama myje
+
+
+async def test_continue_cancels_pending_wash():
+    hass, m = mk()
+    await m.async_setup()
+    await m.async_add("Salon")
+    hass.states[VAC] = st("cleaning", **CLEANING)
+    await m.async_wash_mops()
+    assert m._wash_pending is not None
+    await m.async_start()
+    assert m._wash_pending is None
+
+
 SCENARIOS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 

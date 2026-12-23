@@ -122,6 +122,9 @@ class QueueManager:
         # myla/namaczala mopa od tamtej pory. Kazde wyslanie strefy z woda
         # (start, skip, kontynuuj) najpierw wymaga wizyty w bazie.
         self._pad_dry: bool = False
+        # reczne "Umyj mopy": robot jedzie do bazy, tam naciskamy przycisk
+        # samooczyszczania ({"since": monotonic, "pressed_at": monotonic|None})
+        self._wash_pending: dict | None = None
         # suppress cancel-detection for stops WE initiated
         self._expect_stop_until: float = 0.0
         # (item_id, monotonic) of the most recent "done" — cancel events
@@ -694,6 +697,7 @@ class QueueManager:
     async def async_start(self) -> None:
         """Start a fresh queue OR resume a paused one."""
         _LOGGER.info("DZQ_ACTION | START | running=%s queue_len=%s pending=%s", self.running, len(self.queue), sum(1 for i in self.queue if i['status'] == STATUS_PENDING))
+        self._wash_pending = None  # Kontynuuj/Start przebija oczekujace mycie
         if self.running:
             # kolejka "pracuje", ale robot stoi (np. laduje sie w trakcie pokoju)
             # -> reczne wznowienie "z reki", bez czekania na samoczynny start
@@ -800,6 +804,66 @@ class QueueManager:
             )
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("return_to_base failed: %s", err)
+
+    async def async_wash_mops(self) -> None:
+        """Reczne mycie mopow: robot wraca do bazy (pokoj wraca do
+        oczekujacych, kolejka sie wstrzymuje), tam naciskamy przycisk
+        samooczyszczania. Kolejke wznawia sie przyciskiem Kontynuuj."""
+        _LOGGER.info("DZQ_ACTION | WASH_MOPS")
+        await self.async_dock()
+        self.paused_reason = "robot jedzie umyć mopy"
+        self._wash_pending = {"since": time.monotonic(), "pressed_at": None}
+        self._notify()
+        self._schedule_watchdog()
+        await self._drive_wash_pending()
+
+    def _self_clean_button(self) -> str:
+        base = self.vacuum_entity.split(".", 1)[1] if "." in self.vacuum_entity else ""
+        return f"button.{base}_self_clean"
+
+    async def _drive_wash_pending(self) -> None:
+        """Gdy robot stoi w bazie, a stacja jeszcze nie myje — przycisk
+        samooczyszczania. Wolane z eventu stanu i z watchdoga."""
+        w = self._wash_pending
+        if w is None:
+            return
+        now = time.monotonic()
+        vac = self.hass.states.get(self.vacuum_entity)
+        if vac is None:
+            return
+        a = vac.attributes
+        b = self._to_bool
+        if (b(a.get("washing")) or b(a.get("drying"))
+                or str(a.get("vacuum_state", "")).lower()
+                in ("washing", "drying")):
+            self._wash_pending = None  # stacja myje (sama albo po przycisku)
+            self.paused_reason = "stacja myje mopy — potem Kontynuuj"
+            self._notify()
+            return
+        if now - w["since"] > DOCK_WAIT_TIMEOUT_S:
+            self._wash_pending = None
+            self.paused_reason = "mycie mopów nie ruszyło"
+            _LOGGER.warning("DZQ_DECISION | WASH_MOPS_TIMEOUT — stacja nie "
+                            "zaczęła myć mopów")
+            self._user_notify(
+                "Robot nie umył mopów: stacja nie zaczęła cyklu mycia. "
+                "Sprawdź robota i spróbuj ponownie.", kind="wash")
+            self._notify()
+            return
+        at_base = (vac.state in ("docked", "charging")
+                   or b(a.get("charging")))
+        last = w.get("pressed_at")
+        if at_base and (last is None or now - last > 45):
+            w["pressed_at"] = now
+            _LOGGER.info("DZQ_DECISION | WASH_MOPS_PRESS | robot w bazie — "
+                         "%s", self._self_clean_button())
+            try:
+                await self.hass.services.async_call(
+                    "button", "press",
+                    {"entity_id": self._self_clean_button()}, blocking=False,
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("self_clean press failed: %s", err)
 
     async def async_pause(self) -> None:
         """Natychmiastowa pauza: robot staje w miejscu i czeka na decyzję
@@ -2000,6 +2064,8 @@ class QueueManager:
         item = self._active()
 
         self._note_pad_state(a)
+        if self._wash_pending is not None:
+            self.hass.async_create_task(self._drive_wash_pending())
         if item is None:
             self._advance_wash_wait(a)
             if (self.running and self._wait_wash is None
@@ -2200,6 +2266,8 @@ class QueueManager:
         # zwykly log: debug (bez spamu); tryb feedback: pelny zrzut atrybutow
         na = new.attributes
         self._note_pad_state(na)  # mycie/suszenie w stacji = mop mokry
+        if self._wash_pending is not None:
+            self.hass.async_create_task(self._drive_wash_pending())
         item = self._active()
         diag = (
             "DZQ_DIAG | room=%s | %s→%s | vacuum_state=%s task_status=%s | "

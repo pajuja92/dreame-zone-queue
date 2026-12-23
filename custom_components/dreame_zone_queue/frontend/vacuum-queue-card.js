@@ -210,7 +210,7 @@ class VacuumQueueCard extends HTMLElement {
     this._lastCall = { k: dedupKey, t: now };
     // akcje kolejki: natychmiastowy feedback — przyciski gasna do czasu
     // aktualizacji stanu (albo timeoutu awaryjnego), zero podwojnych klikniec
-    const busy = ["start", "pause", "skip", "stop", "clear", "dock", "finish_room"].includes(service);
+    const busy = ["start", "pause", "skip", "stop", "clear", "dock", "wash_mops", "finish_room"].includes(service);
     if (busy) this._markBusy();
     try {
       await this._hass.callService("dreame_zone_queue", service, data);
@@ -1348,15 +1348,18 @@ class VacuumQueueCard extends HTMLElement {
                ${hasActive ? `<button class="btn" id="finish" title="Robot doko\u0144czy bie\u017C\u0105cy pok\u00F3j, kolejka si\u0119 wstrzyma">\u{1F3C1} Doko\u0144cz pok\u00F3j</button>
                <button class="btn" id="skip">\u23ED Pomi\u0144</button>` : ""}
                <button class="btn" id="dock" title="Robot wraca do stacji; pok\u00F3j wr\u00F3ci do oczekuj\u0105cych, kolejka si\u0119 wstrzyma">\u{1F3E0} Do bazy</button>
+               <button class="btn" id="washmops" title="Robot wraca do stacji i myje mopy; pok\u00F3j wr\u00F3ci do oczekuj\u0105cych, kolejka si\u0119 wstrzyma \u2014 potem Kontynuuj">\u{1F4A7} Umyj mopy</button>
                <button class="btn warn twoclick" id="stop">\u23F9 Stop</button>`;
             if (st.state === "paused") return `
                <button class="btn primary" id="start">\u25B6 Kontynuuj</button>
                ${hasActive ? `<button class="btn" id="skip">\u23ED Pomi\u0144</button>` : ""}
                <button class="btn" id="dock" title="Robot wraca do stacji; pok\u00F3j wr\u00F3ci do oczekuj\u0105cych, kolejka si\u0119 wstrzyma">\u{1F3E0} Do bazy</button>
+               <button class="btn" id="washmops" title="Robot wraca do stacji i myje mopy; pok\u00F3j wr\u00F3ci do oczekuj\u0105cych, kolejka si\u0119 wstrzyma \u2014 potem Kontynuuj">\u{1F4A7} Umyj mopy</button>
                <button class="btn warn twoclick" id="clear">\u2715 Wyczy\u015B\u0107</button>`;
             return `
                <button class="btn primary" id="start">\u25B6 Start</button>
                <button class="btn" id="dock" title="Robot wraca do stacji; pok\u00F3j wr\u00F3ci do oczekuj\u0105cych, kolejka si\u0119 wstrzyma">\u{1F3E0} Do bazy</button>
+               <button class="btn" id="washmops" title="Robot wraca do stacji i myje mopy; pok\u00F3j wr\u00F3ci do oczekuj\u0105cych, kolejka si\u0119 wstrzyma \u2014 potem Kontynuuj">\u{1F4A7} Umyj mopy</button>
                <button class="btn warn twoclick" id="clear">\u2715 Wyczy\u015B\u0107</button>`;
           })()}
           </div>
@@ -1440,6 +1443,7 @@ class VacuumQueueCard extends HTMLElement {
     on("pause", () => this._call("pause"));
     on("skip", () => this._call("skip"));
     on("dock", () => this._call("dock"));
+    on("washmops", () => this._call("wash_mops"));
     on("finish", () => this._call("finish_room"));
     arm("stop", () => this._call("stop"));
     arm("clear", () => this._call("clear"));

@@ -14,6 +14,7 @@ BUTTONS = (
     ("pause", "Pause now", "mdi:pause", "async_pause"),
     ("finish", "Finish current room", "mdi:flag-checkered", "async_finish_room"),
     ("skip", "Skip current room", "mdi:skip-next", "async_skip"),
+    ("wash_mops", "Wash mops", "mdi:water-sync", "async_wash_mops"),
     ("stop", "Stop queue", "mdi:stop", "async_stop"),
     ("clear", "Clear queue", "mdi:playlist-remove", "async_clear"),
 )
